@@ -4,7 +4,75 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GRT Employee System — Kontrol Absensi &amp; Surat Perintah Lembur</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.tailwindcss.com">
+  // ==================== PAGINATION HELPER (10, 20, 50, 100, ALL) ====================
+  function getPagedSlice(items, tableKey) {
+    const st = appState.pagination[tableKey] || { page: 1, size: 20 };
+    const total = items.length;
+    if (st.size === 'ALL' || st.size === 0) {
+      return { rows: items, total, page: 1, totalPages: 1, size: 'ALL', startIdx: total ? 1 : 0, endIdx: total };
+    }
+    const size = Number(st.size) || 20;
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    const page = Math.min(Math.max(1, st.page || 1), totalPages);
+    st.page = page;
+    const start = (page - 1) * size;
+    return {
+      rows: items.slice(start, start + size),
+      total,
+      page,
+      totalPages,
+      size,
+      startIdx: total ? start + 1 : 0,
+      endIdx: Math.min(total, start + size)
+    };
+  }
+
+  function setPageSize(tableKey, sizeVal, renderFnName) {
+    if (!appState.pagination[tableKey]) appState.pagination[tableKey] = { page: 1, size: 20 };
+    appState.pagination[tableKey].size = sizeVal === 'ALL' ? 'ALL' : (Number(sizeVal) || 20);
+    appState.pagination[tableKey].page = 1;
+    if (typeof window[renderFnName] === 'function') window[renderFnName]();
+  }
+
+  function goToPage(tableKey, pageNum, renderFnName) {
+    if (!appState.pagination[tableKey]) appState.pagination[tableKey] = { page: 1, size: 20 };
+    appState.pagination[tableKey].page = Math.max(1, Number(pageNum) || 1);
+    if (typeof window[renderFnName] === 'function') window[renderFnName]();
+  }
+
+  function renderPaginationBar(tableKey, meta, renderFnName) {
+    const sizes = [10, 20, 50, 100, 'ALL'];
+    const opts = sizes.map(s => {
+      const sel = String(meta.size) === String(s) ? 'selected' : '';
+      const lbl = s === 'ALL' ? 'Semua' : `${s} baris`;
+      return `<option value="${s}" ${sel}>${lbl}</option>`;
+    }).join('');
+    return `
+      <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 no-print">
+        <div class="flex items-center gap-2">
+          <span>Tampilkan:</span>
+          <select onchange="setPageSize('${tableKey}', this.value, '${renderFnName}')" class="px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold">
+            ${opts}
+          </select>
+          <span class="text-slate-500">${meta.startIdx}–${meta.endIdx} dari ${meta.total} data</span>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" ${meta.page <= 1 ? 'disabled' : ''} onclick="goToPage('${tableKey}', ${meta.page - 1}, '${renderFnName}')" class="px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40 cursor-pointer">Prev</button>
+          <span class="px-2 font-semibold">Hal ${meta.page} / ${meta.totalPages}</span>
+          <button type="button" ${meta.page >= meta.totalPages ? 'disabled' : ''} onclick="goToPage('${tableKey}', ${meta.page + 1}, '${renderFnName}')" class="px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40 cursor-pointer">Next</button>
+        </div>
+      </div>`;
+  }
+
+  function formatUsiaDisplay(val) {
+    const s = String(val ?? '').trim();
+    if (!s || s === '-') return '-';
+    if (/tahun/i.test(s)) return s;
+    return `${s} Tahun`;
+  }
+
+</script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -498,7 +566,7 @@
   <div id="sidebarBackdrop" onclick="toggleMobileSidebar(false)" class="hidden fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-sm lg:hidden no-print"></div>
 
   <!-- Fixed Left Sidebar -->
-  <aside id="appSidebar" class="yogya-sidebar fixed inset-y-0 left-0 z-40 flex flex-col -translate-x-full lg:translate-x-0 no-print" aria-label="Navigasi Utama">
+  <aside id="appSidebar" class="yogya-sidebar fixed inset-y-0 left-0 z-40 flex flex-col h-dvh min-h-0 -translate-x-full lg:translate-x-0 no-print" aria-label="Navigasi Utama">
     <div class="yogya-stripe shrink-0"></div>
 
     <!-- Floating Desktop Expand / Collapse Toggle -->
@@ -537,7 +605,7 @@
     </div>
 
     <!-- Navigation Menu 1 - 5 -->
-    <nav class="sidebar-nav-scroll flex-1 overflow-y-auto px-3 py-4 space-y-1.5" aria-label="Tabs">
+    <nav class="sidebar-nav-scroll flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-1.5" aria-label="Tabs">
       <p class="sidebar-hide-collapsed sidebar-section-label px-2.5 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em]">
         Menu Utama (1–5)
       </p>
@@ -719,32 +787,32 @@
     <section id="tab-summary" class="tab-panel space-y-6">
       <!-- KPI Cards Row -->
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-          <p class="text-xs font-medium text-slate-500">Total Karyawan</p>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Total Personel</p>
           <p id="kpiTotalEmp" class="text-2xl font-extrabold text-slate-900 mt-1">-</p>
-          <p class="text-[11px] text-slate-400 mt-1">Semua sheet aktif</p>
+          <p id="kpiTotalEmpSub" class="text-[11px] text-slate-400 mt-1">Karyawan: - | Non-Karyawan: -</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <p class="text-xs font-medium text-slate-500">Staff (Supervisi)</p>
           <p id="kpiStaff" class="text-2xl font-extrabold text-indigo-700 mt-1">-</p>
           <p class="text-[11px] text-slate-400 mt-1">Mgr, Chief, Spv, Staf</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <p class="text-xs font-medium text-slate-500">Nonstaff</p>
           <p id="kpiNonstaff" class="text-2xl font-extrabold text-teal-700 mt-1">-</p>
           <p class="text-[11px] text-slate-400 mt-1">Admin &amp; Pelaksana</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <p class="text-xs font-medium text-slate-500">Tenaga Casual</p>
           <p id="kpiCasual" class="text-2xl font-extrabold text-amber-700 mt-1">-</p>
           <p class="text-[11px] text-slate-400 mt-1">Harian / Kontrak</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <p class="text-xs font-medium text-slate-500">Prakerin &amp; Magang</p>
           <p id="kpiPrakerinMagang" class="text-2xl font-extrabold text-sky-700 mt-1">-</p>
           <p id="kpiPrakerinDetail" class="text-[11px] text-slate-400 mt-1">Prakerin: - | Magang: -</p>
         </div>
-        <div class="bg-white rounded-xl border border-rose-200 bg-rose-50/30 p-4 shadow-2xs">
+        <div class="bg-white rounded-xl border border-rose-200 bg-rose-50/30 p-4 shadow-sm">
           <p class="text-xs font-medium text-rose-700">Total Terlambat (T)</p>
           <p id="kpiTerlambat" class="text-2xl font-extrabold text-rose-700 mt-1">-</p>
           <p id="kpiLogTotalInfo" class="text-[11px] text-rose-600/80 mt-1">Dari - log adjustment</p>
@@ -754,7 +822,7 @@
       <!-- Summary Charts & Highlights -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Proporsi Status Kepegawaian -->
-        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
+        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <h2 class="text-base font-bold text-slate-900">Proporsi Status Kepegawaian</h2>
             <p class="text-xs text-slate-500 mb-4">Sebaran Staff, Nonstaff, Tenaga Casual, Prakerin &amp; Magang</p>
@@ -766,7 +834,7 @@
         </div>
 
         <!-- Ringkasan Log Adjustment & Top Keterlambatan -->
-        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between space-y-4">
+        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
           <div>
             <div class="flex items-center justify-between">
               <div>
@@ -832,7 +900,7 @@
       <!-- Demographics Charts: 3 Layer Gender (Karyawan, Casual, Prakerin & Magang) -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <!-- Layer 1: Gender Karyawan (Staff & Nonstaff) -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
               <h2 class="text-base font-bold text-slate-900">Gender Karyawan (L / P)</h2>
@@ -847,7 +915,7 @@
         </div>
 
         <!-- Layer 2: Gender Tenaga Casual -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
               <h2 class="text-base font-bold text-slate-900">Gender Tenaga Casual (L / P)</h2>
@@ -862,7 +930,7 @@
         </div>
 
         <!-- Layer 3: Gender Prakerin & Magang -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col justify-between">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
               <h2 class="text-base font-bold text-slate-900">Gender Prakerin &amp; Magang (L / P)</h2>
@@ -878,7 +946,7 @@
       </div>
 
       <!-- Tingkat Pendidikan / Lulusan (Stacked by Layer) -->
-      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-4">
           <div>
             <h2 class="text-base font-bold text-slate-900">Tingkat Pendidikan / Lulusan</h2>
@@ -892,7 +960,7 @@
       </div>
 
       <!-- Rekap Asal Sekolah & Jurusan Prakerin / Magang -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 class="text-base font-bold text-slate-900">Rekap Asal Sekolah &amp; Jurusan (Prakerin &amp; Magang)</h3>
@@ -933,7 +1001,7 @@
       </div>
 
       <!-- Quick Division Snapshot -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 class="text-base font-bold text-slate-900">Ikhtisar Kekuatan SDM per Divisi</h3>
@@ -953,7 +1021,7 @@
     <section id="tab-divisions" class="tab-panel hidden space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Stacked Bar Chart Status Kepegawaian -->
-        <div class="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+        <div class="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div class="flex items-center justify-between mb-4">
             <div>
               <h2 class="text-base font-bold text-slate-900">Komposisi Status Kepegawaian per Divisi</h2>
@@ -966,7 +1034,7 @@
         </div>
 
         <!-- Stacked Bar Chart Gender per Divisi -->
-        <div class="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+        <div class="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <div class="flex items-center justify-between mb-4">
             <div>
               <h2 class="text-base font-bold text-slate-900">Komposisi Gender (L / P) per Divisi</h2>
@@ -980,7 +1048,7 @@
       </div>
 
       <!-- Division Composition Table -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 class="text-base font-bold text-slate-900">Rekap Komposisi &amp; Keterlambatan per Divisi</h3>
@@ -1014,7 +1082,7 @@
       </div>
 
       <!-- Departemen Composition Table -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 class="text-base font-bold text-slate-900">Rincian SDM per Departemen</h3>
@@ -1049,7 +1117,7 @@
     <!-- ==================== TAB 3: KONTROL SUBORDINAT & LOG ADJUSTMENT ==================== -->
     <section id="tab-adjustment" class="tab-panel hidden space-y-6">
       <!-- Supervisor Control Filter Card (Termasuk Periode Log khusus di menu ini) -->
-      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div class="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
@@ -1116,7 +1184,7 @@
       </div>
 
       <!-- Daily Adjustment Trend Chart -->
-      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <div>
             <h3 class="text-base font-bold text-slate-900">Tren Jumlah Log Adjustment per Hari</h3>
@@ -1130,7 +1198,7 @@
       </div>
 
       <!-- Subordinates Monitoring Table -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 class="text-base font-bold text-slate-900">Daftar Subordinat &amp; Rekap Keterlambatan</h3>
@@ -1162,7 +1230,7 @@
       </div>
 
       <!-- Raw / Processed LOG_ADJUSTMENT Table -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 class="text-base font-bold text-slate-900">Hasil Pengolahan LOG_ADJUSTMENT</h3>
@@ -1196,7 +1264,7 @@
 
     <!-- ==================== TAB 4: DATABASE KARYAWAN ==================== -->
     <section id="tab-employees" class="tab-panel hidden space-y-6">
-      <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
             <h2 class="text-base font-bold text-slate-900">Database Karyawan Terpadu</h2>
@@ -1270,7 +1338,7 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
         <!-- Form Pembuatan SPL (Kiri) -->
-        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4 no-print">
+        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 no-print">
           <div class="border-b border-slate-100 pb-3">
             <h2 class="text-base font-bold text-slate-900">Buat Surat Perintah Lembur (SPL)</h2>
             <p class="text-xs text-slate-500">Pilih atasan langsung &amp; subordinat yang ditugaskan lembur, lalu cetak atau simpan PDF.</p>
@@ -1370,7 +1438,7 @@
 
         <!-- Pratinjau Dokumen SPL Siap Cetak (Kanan) -->
         <div class="lg:col-span-7 min-w-0">
-          <div id="splPrintArea" class="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-2xs text-slate-900">
+          <div id="splPrintArea" class="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-sm text-slate-900">
             <!-- Kop Dokumen -->
             <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4 mb-5">
               <div class="flex items-center gap-3.5">
@@ -1456,7 +1524,7 @@
   </div>
 
   <!-- Riwayat Pengajuan SPL dari Sheet SPL -->
-  <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden no-print">
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden no-print">
     <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h3 class="text-base font-bold text-slate-900">Riwayat Pengajuan SPL (Sheet SPL)</h3>
@@ -1513,7 +1581,7 @@
   </div><!-- /#mainShell -->
 
 <!-- Modal PIN Akses Personalia -->
-<div id="hrPinModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4 no-print">
+<div id="hrPinModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
   <div class="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 shadow-xl space-y-4">
     <div class="flex items-start justify-between">
       <div>
@@ -1542,7 +1610,7 @@
 </div>
 
 <!-- Modal Detail Log & Profil Karyawan -->
-<div id="empDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4 no-print">
+<div id="empDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
   <div class="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-xl overflow-hidden">
     <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
       <div>
@@ -1576,10 +1644,6 @@
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz1aQ4JavAHBQmOtvfjvROBhATvZX3l2p1P2eBKSxBidJNXfi0AT1YB0RKzPV8xXtwW/exec';
-
-  // Samakan dengan CONFIG.PIN_AKSES di Code.gs
-  const HR_ACCESS_PIN = '2026';
-
   let appState = {
     isHrMode: false,
     hrPin: '',
@@ -1593,6 +1657,13 @@
     splList: [],
     nextSplNumber: '',
     splSelectedNiks: new Set(),
+    pagination: {
+      employees:    { page: 1, size: 20 },
+      logs:         { page: 1, size: 20 },
+      subordinates: { page: 1, size: 20 },
+      splHistory:   { page: 1, size: 10 },
+      schoolRecap:  { page: 1, size: 20 }
+    },
     sortState: {
       summaryTop:   { key: 'count', dir: 'desc' },
       divisions:    { key: 'total', dir: 'desc' },
@@ -1694,16 +1765,42 @@
     document.getElementById('hrPinModal').classList.add('hidden');
   }
 
-  function verifyHrPin() {
-    const val = (document.getElementById('hrPinInput').value || '').trim();
-    if (val === HR_ACCESS_PIN) {
+  async function verifyHrPin() {
+    const inputEl = document.getElementById('hrPinInput');
+    const errEl = document.getElementById('hrPinError');
+    const val = (inputEl.value || '').trim();
+    if (!val) {
+      errEl.textContent = 'Masukkan PIN Personalia terlebih dahulu.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    errEl.classList.add('hidden');
+    let valid = false;
+    try {
+      const res = await postToGas({ action: 'verifyPin', pin: val });
+      valid = Boolean(res && (res.valid === true || res.status === 'success'));
+    } catch (e) {
+      try {
+        const u = new URL(API_URL);
+        u.searchParams.set('action', 'verifyPin');
+        u.searchParams.set('pin', val);
+        const jp = await fetchViaJsonp(u.toString());
+        valid = Boolean(jp && (jp.valid === true || jp.status === 'success'));
+      } catch (e2) {
+        errEl.textContent = 'Gagal memverifikasi PIN ke server.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+    }
+    if (valid) {
       appState.isHrMode = true;
       appState.hrPin = val;
       closeHrPinModal();
       updateHrModeUi();
       fetchAllData();
     } else {
-      document.getElementById('hrPinError').classList.remove('hidden');
+      errEl.textContent = 'PIN salah. Silakan coba lagi.';
+      errEl.classList.remove('hidden');
     }
   }
 
@@ -2358,7 +2455,12 @@
     const prakerin = kat.PRAKERIN || 0;
     const magang = kat.MAGANG || 0;
 
-    document.getElementById('kpiTotalEmp').textContent = s.totalKaryawan ?? appState.employees.length;
+    const totalSemua = s.totalSemua ?? appState.employees.length;
+    const totalKar = s.totalKaryawan ?? Math.max(0, totalSemua - prakerin - magang);
+    const totalNonKar = s.totalNonKaryawan ?? (prakerin + magang);
+    document.getElementById('kpiTotalEmp').textContent = totalSemua;
+    const kpiSub = document.getElementById('kpiTotalEmpSub');
+    if (kpiSub) kpiSub.textContent = `Karyawan: ${totalKar} | Non-Karyawan: ${totalNonKar}`;
     document.getElementById('kpiStaff').textContent = kat.STAFF ?? 0;
     document.getElementById('kpiNonstaff').textContent = kat.NONSTAFF ?? 0;
     document.getElementById('kpiCasual').textContent = kat.TENAGA_CASUAL ?? 0;
@@ -2607,13 +2709,6 @@
     }).join('');
   }
 
-  function normalizeGenderKey(rawJk) {
-    const jk = String(rawJk || '').toUpperCase().trim();
-    if (jk === 'L' || jk === 'LAKI-LAKI' || jk === 'LAKI - LAKI' || jk === 'PRIA' || jk === 'M') return 'L';
-    if (jk === 'P' || jk === 'PEREMPUAN' || jk === 'WANITA' || jk === 'F') return 'P';
-    return '';
-  }
-
   function renderGenderDoughnutHelper(canvasId, legendId, list, currentInstance, totalBadgeId) {
     const ctx = document.getElementById(canvasId);
     if (!ctx || typeof Chart === 'undefined') return currentInstance;
@@ -2823,7 +2918,9 @@
       return;
     }
 
-    tbody.innerHTML = list.map(item => `
+    const schoolTableWrap = tbody.closest('.overflow-x-auto');
+    const pagedSchool = paginateRows('schoolRecap', list, schoolTableWrap, renderSchoolRecapTable);
+    tbody.innerHTML = pagedSchool.map(item => `
       <tr class="hover:bg-slate-50 transition">
         <td class="px-4 py-2.5 font-semibold text-slate-900">${escapeHtml(item.sekolah)}</td>
         <td class="px-4 py-2.5 text-slate-700">${escapeHtml(item.jurusan)}</td>
@@ -2914,7 +3011,9 @@
           })
         : filtered;
 
-      tbody.innerHTML = sortedEmps.slice(0, 300).map(emp => {
+      const empTableWrap = tbody.closest('.overflow-x-auto');
+      const pagedEmps = paginateRows('employees', sortedEmps, empTableWrap, renderEmployeeTable, `Total DB: ${appState.employees.length}`);
+      tbody.innerHTML = pagedEmps.map(emp => {
         const lateCount = emp.stats?.terlambat || 0;
         const totalLog = emp.stats?.totalLog || emp.logs?.length || 0;
         const badgeClass = getKategoriBadgeClass(emp.kategori);
@@ -3167,7 +3266,9 @@
     if (sortedSubs.length === 0) {
       tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada subordinat yang sesuai filter.</td></tr>`;
     } else {
-      tbody.innerHTML = sortedSubs.slice(0, 200).map(emp => {
+      const subTableWrap = tbody.closest('.overflow-x-auto');
+      const pagedSubs = paginateRows('subordinates', sortedSubs, subTableWrap, renderSupervisorControl);
+      tbody.innerHTML = pagedSubs.map(emp => {
         const st = emp.stats || {};
         const leaveTotal = (st.sakit || 0) + (st.izin || 0);
         return `
@@ -3616,7 +3717,7 @@
 
     try {
       const res = await postToGas({
-        action: 'createSpl',
+        action: 'saveSpl',
         nomorSpl,
         tanggalLembur,
         jamMulai,
@@ -3637,7 +3738,7 @@
         }))
       });
 
-      if (!res || res.status !== 'ok') {
+      if (!res || (res.status !== 'ok' && res.status !== 'success')) {
         throw new Error((res && res.message) || 'Gagal menyimpan SPL ke Sheet');
       }
 
@@ -3698,7 +3799,9 @@
       return;
     }
 
-    tbody.innerHTML = list.map(item => {
+    const splTableWrap = tbody.closest('.overflow-x-auto');
+    const pagedSpl = paginateRows('splHistory', list, splTableWrap, renderSplHistoryTable, `Total tersimpan: ${(appState.splList || []).length}`);
+    tbody.innerHTML = pagedSpl.map(item => `
       const st = String(item.status || 'Diajukan');
       const badgeCls = st === 'Disetujui'
         ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -3768,7 +3871,7 @@ ${escapeHtml(item.daftarKaryawan || '-')}</div>
         rowIndex,
         status: newStatus
       });
-      if (!res || res.status !== 'ok') {
+      if (!res || (res.status !== 'ok' && res.status !== 'success')) {
         throw new Error((res && res.message) || 'Gagal memperbarui status SPL');
       }
       await refreshSplOnly();
@@ -3792,7 +3895,7 @@ ${escapeHtml(item.daftarKaryawan || '-')}</div>
         pin: appState.hrPin,
         rowIndex
       });
-      if (!res || res.status !== 'ok') {
+      if (!res || (res.status !== 'ok' && res.status !== 'success')) {
         throw new Error((res && res.message) || 'Gagal menghapus SPL');
       }
       await refreshSplOnly();
@@ -3950,6 +4053,93 @@ ${escapeHtml(item.daftarKaryawan || '-')}</div>
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+
+  // ==================== PAGINATION (10, 20, 50, 100, ALL) ====================
+  const PAGINATION_OPTIONS = [10, 20, 50, 100, 'ALL'];
+  appState.pagination = appState.pagination || {
+    employees:    { pageSize: 20, page: 1 },
+    subordinates: { pageSize: 20, page: 1 },
+    logs:         { pageSize: 20, page: 1 },
+    splHistory:   { pageSize: 10, page: 1 },
+    schoolRecap:  { pageSize: 10, page: 1 }
+  };
+
+  function ensurePaginationBar(key, anchorEl, onChangeFn) {
+    if (!anchorEl) return null;
+    const id = 'pager-' + key;
+    let bar = document.getElementById(id);
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = id;
+      bar.className = 'px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 no-print';
+      anchorEl.parentNode.insertBefore(bar, anchorEl.nextSibling);
+    }
+    bar._onChange = onChangeFn;
+    return bar;
+  }
+
+  function setPageSize(key, val) {
+    const st = appState.pagination[key] || { pageSize: 20, page: 1 };
+    st.pageSize = val === 'ALL' ? 'ALL' : (parseInt(val, 10) || 20);
+    st.page = 1;
+    appState.pagination[key] = st;
+    const bar = document.getElementById('pager-' + key);
+    if (bar && typeof bar._onChange === 'function') bar._onChange();
+  }
+
+  function goToPage(key, page) {
+    const st = appState.pagination[key] || { pageSize: 20, page: 1 };
+    st.page = Math.max(1, page);
+    appState.pagination[key] = st;
+    const bar = document.getElementById('pager-' + key);
+    if (bar && typeof bar._onChange === 'function') bar._onChange();
+  }
+
+  function paginateRows(key, rows, anchorEl, onChangeFn, extraLeftText = '') {
+    const st = appState.pagination[key] || { pageSize: 20, page: 1 };
+    const total = rows.length;
+    const isAll = st.pageSize === 'ALL';
+    const size = isAll ? (total || 1) : st.pageSize;
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    st.page = Math.min(Math.max(1, st.page), totalPages);
+    appState.pagination[key] = st;
+
+    const startIdx = (st.page - 1) * size;
+    const endIdx = isAll ? total : Math.min(total, startIdx + size);
+    const slice = isAll ? rows : rows.slice(startIdx, endIdx);
+
+    const bar = ensurePaginationBar(key, anchorEl, onChangeFn);
+    if (bar) {
+      const optionsHtml = PAGINATION_OPTIONS.map(opt => {
+        const label = opt === 'ALL' ? 'Semua' : String(opt);
+        const selected = String(st.pageSize) === String(opt) ? 'selected' : '';
+        return `<option value="${opt}" ${selected}>${label}</option>`;
+      }).join('');
+
+      const rangeText = total === 0 ? '0 data' : `${startIdx + 1}–${endIdx} dari ${total}`;
+      bar.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span>Menampilkan <strong>${rangeText}</strong></span>
+          ${extraLeftText ? `<span class="text-slate-400">• ${extraLeftText}</span>` : ''}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-slate-600">
+            <span>Baris:</span>
+            <select onchange="setPageSize('${key}', this.value)" class="px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-800 font-semibold cursor-pointer">
+              ${optionsHtml}
+            </select>
+          </label>
+          <div class="inline-flex items-center gap-1">
+            <button type="button" onclick="goToPage('${key}', ${st.page - 1})" ${st.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold disabled:opacity-40 cursor-pointer">Prev</button>
+            <span class="px-2 font-semibold text-slate-800">Hal ${st.page}/${totalPages}</span>
+            <button type="button" onclick="goToPage('${key}', ${st.page + 1})" ${st.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold disabled:opacity-40 cursor-pointer">Next</button>
+          </div>
+        </div>
+      `;
+    }
+    return slice;
   }
 
   function escapeJs(str) {
